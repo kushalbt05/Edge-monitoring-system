@@ -2,9 +2,11 @@
 
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api import router
 from app.config import Settings, get_settings
@@ -46,6 +48,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(router)
+    app.mount("/", StaticFiles(directory=Path(__file__).with_name("dashboard"), html=True), name="dashboard")
     return app
 
 

@@ -6,7 +6,9 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from app.models import AlertEvent, AlertSeverity, MachineState, SimulateAlertRequest
+from app.config import Settings
+from app.models import AlertEvent, AlertSeverity, MachineReading, MachineState, SimulateAlertRequest, TelemetryPayload
+from app.rules import evaluate_thresholds
 
 router = APIRouter()
 
@@ -34,19 +36,30 @@ def health(request: Request) -> dict:
     }
 
 
-@router.get("/machines", response_model=List[MachineState], tags=["Telemetry"])
-def list_machines(request: Request) -> List[MachineState]:
+def _reading(machine: MachineState, settings: Settings) -> MachineReading:
+    payload = TelemetryPayload.model_validate(machine, from_attributes=True)
+    alerts = evaluate_thresholds(payload, machine.topic, settings)
+    health = "Healthy"
+    if any(alert.severity == AlertSeverity.CRITICAL for alert in alerts):
+        health = "Critical"
+    elif alerts:
+        health = "Warning"
+    return MachineReading(**machine.model_dump(), health=health)
+
+
+@router.get("/machines", response_model=List[MachineReading], tags=["Telemetry"])
+def list_machines(request: Request) -> List[MachineReading]:
     """Return the latest recorded telemetry and operational status for every machine."""
-    return request.app.state.store.list_machines()
+    return [_reading(machine, request.app.state.settings) for machine in request.app.state.store.list_machines()]
 
 
-@router.get("/machines/{machine_id}", response_model=MachineState, tags=["Telemetry"])
-def get_machine(machine_id: str, request: Request) -> MachineState:
+@router.get("/machines/{machine_id}", response_model=MachineReading, tags=["Telemetry"])
+def get_machine(machine_id: str, request: Request) -> MachineReading:
     """Return the latest state for a single machine by ID."""
     machine = request.app.state.store.get_machine(machine_id)
     if machine is None:
         raise HTTPException(status_code=404, detail=f"Machine '{machine_id}' not found.")
-    return machine
+    return _reading(machine, request.app.state.settings)
 
 
 @router.get("/alerts", response_model=List[AlertEvent], tags=["Alerts"])

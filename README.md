@@ -123,6 +123,7 @@ docker compose up --build
 ```
 
 Then open:
+- Live monitoring dashboard: `http://localhost:8000/`. It polls every two seconds and charts readings collected while the page is open. A machine appears offline after 15 seconds without a new reading.
 - API docs: `http://localhost:8000/docs`
 - Health check: `http://localhost:8000/health`
 

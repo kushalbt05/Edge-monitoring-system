@@ -46,6 +46,10 @@ class MachineState(BaseModel):
     updated_at: str
 
 
+class MachineReading(MachineState):
+    health: str
+
+
 class AlertEvent(BaseModel):
     """Alert generated from a threshold breach, machine fault, or invalid payload."""
 

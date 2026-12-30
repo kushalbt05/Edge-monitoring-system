@@ -25,6 +25,14 @@ jobs:
           done
           exit 1
 
+      - name: Verify dashboard assets in the running container
+        run: |
+          curl -fsS localhost:8000/ | grep -F '<h1>Fleet overview</h1>'
+          curl -fsS localhost:8000/dashboard.js -o /tmp/dashboard.js
+          node --check /tmp/dashboard.js
+          curl -fsS localhost:8000/dashboard.css -o /tmp/dashboard.css
+          test -s /tmp/dashboard.css
+
       - name: Verify a critical alert published through Mosquitto
         run: |
           docker compose exec -T mosquitto mosquitto_pub -q 1 \
