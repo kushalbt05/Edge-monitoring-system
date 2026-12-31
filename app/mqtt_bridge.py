@@ -2,6 +2,8 @@
 
 import json
 import logging
+import ssl
+import uuid
 from time import perf_counter
 from typing import Optional
 
@@ -36,8 +38,12 @@ class MQTTTelemetryBridge:
 
         client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id=self.settings.mqtt_client_id,
+            client_id=("edge-" + uuid.uuid4().hex[:16] if self.settings.edge_cloud
+                       else self.settings.mqtt_client_id),
         )
+        if self.settings.edge_cloud:
+            client.username_pw_set(self.settings.mqtt_username, self.settings.mqtt_password)
+            client.tls_set_context(ssl.create_default_context())
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
@@ -105,7 +111,20 @@ class MQTTTelemetryBridge:
         )
 
     def _on_message(self, client, userdata, msg: mqtt.MQTTMessage) -> None:
-        self.ingest_raw_payload(msg.payload, msg.topic)
+        try:
+            self.ingest_raw_payload(msg.payload, msg.topic)
+        except Exception:
+            # A transient PostgreSQL outage must not terminate the MQTT network thread.
+            self.messages_rejected += 1
+            logger.exception("Telemetry ingestion failed")
+
+    def publish_simulation(self):
+        from simulator.publisher import DEFAULT_MACHINES, generate_telemetry
+
+        if self.connected and self._client:
+            for machine in DEFAULT_MACHINES:
+                topic = f"factory/{machine.line_id}/{machine.machine_id}/telemetry"
+                self._client.publish(topic, json.dumps(generate_telemetry(machine)), qos=1)
 
     def ingest_raw_payload(self, raw_bytes: bytes, topic: str) -> EvaluationResult:
         """Core ingestion pipeline shared by live MQTT messages and demo/test endpoints."""

@@ -1,11 +1,16 @@
 """Application configuration loaded from environment variables."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 
 
 @dataclass(frozen=True)
 class Settings:
+    edge_cloud: bool = os.getenv("EDGE_CLOUD", "false").lower() == "true"
+    database_url: str = field(default=os.getenv("DATABASE_URL", ""), repr=False)
+    mqtt_username: str = os.getenv("MQTT_USERNAME", "")
+    mqtt_password: str = field(default=os.getenv("MQTT_PASSWORD", ""), repr=False)
+
     # MQTT broker settings
     mqtt_host: str = os.getenv("MQTT_HOST", "localhost")
     mqtt_port: int = int(os.getenv("MQTT_PORT", "1883"))

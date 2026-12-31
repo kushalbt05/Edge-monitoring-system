@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: edge-monitor-kushalbt05
+    runtime: python
+    plan: free
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r deploy/cloud-requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: EDGE_CLOUD
+        value: "true"
+      - key: PUBLIC_DASHBOARD
+        value: "true"
+      - key: MQTT_PORT
+        value: "8883"
+      - key: MQTT_HOST
+        sync: false
+      - key: MQTT_USERNAME
+        sync: false
+      - key: MQTT_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false

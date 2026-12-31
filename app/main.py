@@ -21,6 +21,12 @@ logging.basicConfig(
 )
 
 
+async def cloud_simulator(bridge):
+    while True:
+        bridge.publish_simulation()
+        await asyncio.sleep(10 if bridge.connected else 1)
+
+
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     """Application factory so production and pytest can inject isolated settings."""
     app_settings = settings or get_settings()
@@ -29,7 +35,17 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if app_settings.cloud_sync_url:
             validate_destination(app_settings.cloud_sync_url, app_settings.cloud_sync_token)
-        store = TelemetryStore(db_path=app_settings.db_path)
+        if app_settings.edge_cloud:
+            if not (app_settings.public_dashboard and app_settings.mqtt_enabled
+                    and app_settings.mqtt_port == 8883 and app_settings.mqtt_username
+                    and app_settings.mqtt_password and app_settings.database_url
+                    and app_settings.mqtt_host
+                    and not app_settings.cloud_sync_url):
+                raise ValueError("Cloud mode requires read-only access, EMQX TLS and Supabase credentials")
+            from app.postgres import PostgresStore
+            store = PostgresStore(app_settings.database_url, cloud=True)
+        else:
+            store = TelemetryStore(db_path=app_settings.db_path)
         bridge = MQTTTelemetryBridge(settings=app_settings, store=store)
         app.state.settings = app_settings
         app.state.store = store
@@ -37,7 +53,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         app.state.sync = {"state": "Disabled"}
         worker = None
-        if app_settings.cloud_sync_url:
+        if app_settings.edge_cloud:
+            app.state.sync["state"] = "Supabase"
+            worker = asyncio.create_task(cloud_simulator(bridge))
+        elif app_settings.cloud_sync_url:
             app.state.sync["state"] = "Starting"
             worker = asyncio.create_task(sync_loop(store, app_settings, app.state.sync))
         bridge.start()
@@ -60,6 +79,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    if app_settings.edge_cloud:
+        from api.snapshot import benchmark
+        app.post("/api/benchmark")(benchmark)
     if app_settings.public_dashboard:
         # Keep the portfolio service read-only, including future API additions.
         for route in router.routes:

@@ -40,7 +40,9 @@ benchmarkButton.onclick = async () => {
     for (let i = 0; i < trials.length; i++) {
       output("result").textContent = "Measuring cloud round trip " + (i + 1) + " of 5…";
       const start = performance.now();
-      const response = await fetch("https://edge-monitor-kushalbt05.vercel.app/api/benchmark", {
+      const endpoint = location.hostname.endsWith(".onrender.com") ? "/api/benchmark" :
+        "https://edge-monitor-kushalbt05.vercel.app/api/benchmark";
+      const response = await fetch(endpoint, {
         method:"POST", headers:{"Content-Type":"application/json"}, body, signal:AbortSignal.timeout(8000)
       });
       if (!response.ok) throw new Error("Cloud returned HTTP " + response.status);
