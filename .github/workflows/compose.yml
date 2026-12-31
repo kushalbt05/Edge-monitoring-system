@@ -15,10 +15,11 @@ jobs:
         run: docker compose up --build --detach
 
       - name: Verify Mosquitto connectivity and simulator telemetry
+        shell: bash
         run: |
           for attempt in {1..60}; do
-            if curl -fsS --max-time 3 localhost:8000/health | jq -e '.mqtt.connected and .stats.messages_processed >= 3' &&
-               curl -fsS --max-time 3 localhost:8000/machines | jq -e 'map(.machine_id) | sort == ["CNC-01", "PACK-03", "PRESS-02"]'; then
+            if curl -fsS --max-time 3 localhost:8000/health | jq -es '.[0] | .mqtt.connected and .stats.messages_processed >= 3' &&
+               curl -fsS --max-time 3 localhost:8000/machines | jq -es '.[0] | map(.machine_id) | sort == ["CNC-01", "PACK-03", "PRESS-02"]'; then
               exit 0
             fi
             sleep 2
@@ -34,13 +35,14 @@ jobs:
           test -s /tmp/dashboard.css
 
       - name: Verify a critical alert published through Mosquitto
+        shell: bash
         run: |
           docker compose exec -T mosquitto mosquitto_pub -q 1 \
             -t factory/ci/CI-01/telemetry \
             -m '{"machine_id":"CI-01","temperature_c":92,"pressure_bar":6,"rpm":2000,"status":"RUNNING"}'
           for attempt in {1..15}; do
             if curl -fsS --max-time 3 'localhost:8000/alerts?machine_id=CI-01&severity=CRITICAL' |
-               jq -e 'any(.[]; .machine_id == "CI-01" and .rule == "HIGH_TEMPERATURE" and .value == 92)'; then
+               jq -es '.[0] | any(.[]; .machine_id == "CI-01" and .rule == "HIGH_TEMPERATURE" and .value == 92)'; then
               exit 0
             fi
             sleep 1
