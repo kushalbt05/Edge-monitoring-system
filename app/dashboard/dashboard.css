@@ -8,6 +8,7 @@ header {gap: 12px; flex-wrap: wrap; height: auto; min-height: 68px; padding-bloc
 #broker {margin-left:auto}
 a {color:var(--teal); text-underline-offset:3px}
 .button, #simulate {background:var(--teal);color:#092820;border:1px solid transparent;border-radius:6px;font-size:13px;padding:8px 14px;text-decoration:none;font-weight:650}
+#fallback {margin-bottom:12px;padding:10px 14px;border-left:3px solid var(--amber);background:var(--surface)}
 #back {display:inline-block;margin-top:24px}
 [hidden] {display:none!important}
 #simulation,#architecture-note,#summary {display:block;font-size:13px;color:var(--muted);margin:10px 0}

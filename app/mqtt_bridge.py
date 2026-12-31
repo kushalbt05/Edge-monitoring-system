@@ -17,7 +17,7 @@ logger = logging.getLogger("telemetry.bridge")
 
 
 class MQTTTelemetryBridge:
-    """Connects an MQTT broker to the validation/rules engine and SQLite store."""
+    """Connect the MQTT broker to the validation rules and configured telemetry store."""
 
     def __init__(self, settings: Settings, store: TelemetryStore) -> None:
         self.settings = settings

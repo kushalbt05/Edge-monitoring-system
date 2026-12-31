@@ -4,7 +4,7 @@ Monitor three simulated factory machines in real time. Track temperature, pressu
 
 **[Open the live dashboard](https://edge-monitor-kushalbt05-6zs9.onrender.com/)** · [API health](https://edge-monitor-kushalbt05-6zs9.onrender.com/health) · [Cloud architecture](#architecture-overview) · [Run locally](#running-the-project)
 
-The first visit after idle time may take a minute while Render wakes up. The [Vercel demo](https://edge-monitor-kushalbt05.vercel.app/) generates sample readings on demand.
+**Waiting for Render?** [Open the backup simulation on Vercel](https://edge-monitor-kushalbt05.vercel.app/) while the live service wakes up. It generates sample data on demand. For a presentation, open the live dashboard a minute early and check for **MQTT connected** and **3 / 3** machines online.
 
 [![Fleet overview with all three machines online and five minutes of PRESS-02 temperature and pressure readings](docs/dashboard.png)](https://edge-monitor-kushalbt05-6zs9.onrender.com/)
 
@@ -43,7 +43,7 @@ The Render dashboard reads shared telemetry. Incident simulations and alert ackn
 
 - **Latency and delivery.** The local dashboard reports processing time from parsing through the SQLite commit, plus counts of duplicates and late arrivals. `GET /history?minutes=5&machine_id=PRESS-02` returns persisted readings in event order. The API supports up to 10,000 samples per query and a 30-day query window. History accumulates on disk until an operator archives it.
 - **Connection simulation.** Select **Simulate MQTT disconnect** to freeze the current tab’s feed. Watch machines go offline after 15 seconds, then select **Reconnect MQTT** to reload readings. Other subscribers keep running. CI also stops and restarts the real Mosquitto container and checks that ingestion resumes.
-- **Alert workflow.** Acknowledge an alert and mark it resolved independently of whether the sensor has recovered. SQLite stores both timestamps locally. The public demo and browser simulations store operator actions in the current tab.
+- **Alert workflow.** Acknowledge an alert, then select **Resolve** to close the operator’s case. The dashboard still shows **Sensor · Alarm ongoing** if the reading exceeds its threshold. A fresh reading confirms recovery. Local SQLite stores operator actions for real readings. Hosted dashboards and browser simulations keep those actions in the current tab.
 - **Benchmark.** Select **Run benchmark** to count readings at or above 85 °C in the same 1,000 generated values in browser JavaScript and remote Python. The browser averages repeated passes within each trial for clock precision. The dashboard reports five-trial medians, cloud compute time, round-trip time, the difference in elapsed time, and JSON request bytes per batch. Only generated values go to the benchmark endpoint. Network conditions and the two runtimes affect results. This measures a threshold check, not the full MQTT pipeline.
 
 ### Optional cloud synchronization
@@ -132,7 +132,13 @@ Edge-monitoring-system/
 ├── tests/
 │   ├── test_rules.py      # Unit tests for validation, malformed JSON & threshold breaches
 │   ├── test_storage.py    # Unit tests for SQLite upserts & alert filtering
-│   └── test_api.py        # FastAPI TestClient smoke & integration tests
+│   ├── test_api.py        # REST endpoints and deployment-specific Swagger descriptions
+│   ├── test_cloud.py      # TLS MQTT, PostgreSQL and service restart checks
+│   ├── test_edge.py       # Duplicates, late arrivals, alert tracking, retries and benchmarks
+│   └── mobile.cjs         # Responsive layout, MQTT controls and alert workflow in Chrome
+├── .github/workflows/compose.yml  # CI for local, standalone and cloud deployments
+├── render.yaml            # Free web service configuration
+├── deploy/                # Cloud dependencies, TLS certificate and deployment scripts
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
@@ -178,10 +184,17 @@ Interactive Swagger UI is available at `http://localhost:8000/docs`.
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service health, MQTT connection status, and message counters |
+| `GET` | `/ready` | Readiness and machine count. Returns 503 while an enabled MQTT client is disconnected. |
+| `GET` | `/history` | Stored samples with optional machine, time window and result limit filters |
 | `GET` | `/machines` | Latest telemetry and operational status for all tracked machines |
 | `GET` | `/machines/{machine_id}` | Latest telemetry for a specific machine |
 | `GET` | `/alerts` | Recent alerts (newest first). Supports `?limit=50`, `?machine_id=CNC-01`, `?severity=CRITICAL` |
-| `POST` | `/simulate/alert` | Inject a test telemetry payload directly through the validation/rules pipeline for demos |
+| `POST` | `/simulate/alert` | Inject test telemetry into the local validation and rules pipeline |
+| `POST` | `/alerts/{alert_id}/{action}` | Acknowledge or resolve a local alert |
+| `POST` | `/sync` | Receive authenticated batches when a local receiver is configured |
+| `POST` | `/api/benchmark` | Run the threshold benchmark on Render or Vercel |
+
+The Render dashboard exposes read-only telemetry and the benchmark. Its incident controls simulate events in the browser. [Open the hosted API documentation](https://edge-monitor-kushalbt05-6zs9.onrender.com/docs) to see the deployed routes.
 
 **Quick demo with `curl`:**
 
@@ -262,7 +275,7 @@ To replace the container, run `docker stop -t 30 edge-monitor` and `docker rm ed
 
 ## Running Tests
 
-The Python tests run offline. GitHub Actions also starts Compose, checks live MQTT delivery and broker recovery, and exercises Chrome at 320, 390 and 768 pixels on pushes and pull requests.
+The default Python suite runs offline and skips the integration test that needs a disposable PostgreSQL database and TLS broker. GitHub Actions runs that test separately, checks broker recovery in Compose, verifies standalone container persistence and exercises Chrome at 320, 390 and 768 pixels on pushes and pull requests.
 
 ```bash
 pytest -v
@@ -272,7 +285,8 @@ pytest -v
 
 - **SQLite vs. Time-Series DB (TimescaleDB / InfluxDB):** SQLite keeps the POC zero-setup and easy to inspect, storing machine state, readings and alerts locally. In production with high-frequency sensors (100+ Hz across hundreds of assets), you would write raw telemetry to a time-series database and keep hot state in Redis.
 - **In-Process MQTT Subscriber vs. Separate Worker Service:** Running `paho-mqtt`'s background thread inside the FastAPI process keeps deployment simple (one container). In production, separating the ingestion worker from the REST API lets you scale API replicas without duplicating MQTT subscriptions (or requires MQTT v5 shared subscriptions `$share/<group>/<topic>`).
-- **QoS 1 (At-Least-Once) Delivery:** Both publisher and subscriber use MQTT QoS 1 so transient disconnects don't silently drop alarms. Each machine must provide a unique timestamp per reading. The first reading at each machine and UTC timestamp wins. Older readings enter history without replacing current state or generating stale alarms. Identical invalid or timestamp-free payloads on the same topic are suppressed for two seconds because they lack a reliable event identity. Naive timestamps are treated as UTC.
+- **MQTT delivery and storage.** QoS 1 allows redelivery, so the bridge deduplicates readings by machine ID and UTC timestamp. The first reading wins. Older readings enter history without replacing current state or generating stale alarms. Identical invalid or timestamp-free payloads on the same topic are suppressed for two seconds. Naive timestamps are treated as UTC.
+- **Failure limits.** MQTT delivery and database commits are separate. The bridge logs ingestion failures and counts them as rejected. [Paho can automatically acknowledge a message](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html) when the callback returns, even after a caught database error. A storage outage can therefore lose readings. The optional SQLite outbox retries replication only after a successful local commit.
 - **Local Security:** Mosquitto is configured with `allow_anonymous true` over plain TCP (`1883`) for local onboarding. Production deployments should enforce TLS (`8883`), client certificates or username/password ACLs, and topic-level authorization per machine.
 
 ## License

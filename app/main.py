@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint wiring config, SQLite storage, and the MQTT bridge."""
+"""Wire FastAPI and MQTT to local SQLite or hosted PostgreSQL storage."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -73,8 +73,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app = FastAPI(
         title="Industrial Telemetry Event Bridge",
         description=(
-            "MQTT-to-REST telemetry bridge with payload validation, threshold alerting, "
-            "and SQLite state persistence."
+            "The bridge validates MQTT telemetry and records readings and threshold alerts. "
+            "The cloud deployment uses EMQX and Supabase PostgreSQL. "
+            "Local Docker Compose uses Mosquitto and SQLite.\n\n"
+            f"**Storage for this instance:** {'Supabase PostgreSQL' if app_settings.edge_cloud else 'SQLite'}."
         ),
         version="1.0.0",
         lifespan=lifespan,

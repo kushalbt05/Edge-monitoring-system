@@ -197,7 +197,7 @@ function activeTrial() {
 
 function eventState(event) {
   if (event.end) {
-    if (event.end > snapshot) return "Active";
+    if (event.end > snapshot) return "Simulation running";
     const current = baseMachines.find(m => m.machine_id === event.machine_id);
     if (!current || !online(current)) return "Simulation ended";
     return current.health === "Healthy" ? "Recovered" : "Simulation ended";
@@ -214,7 +214,13 @@ function eventState(event) {
   };
   if (!(event.rule in conditions)) return "Recorded";
   if (conditions[event.rule] && latest && latest.id !== event.id) return "Historical";
-  return conditions[event.rule] ? "Active" : "Recovered";
+  return conditions[event.rule] ? "Alarm ongoing" : "Recovered";
+}
+
+function conditionLabel(event, state) {
+  if (event.end) return state === "Recovered" ? "Simulation ended · Sensor healthy" : state;
+  if (state === "Historical" || state === "Recorded") return state;
+  return "Sensor · " + state;
 }
 
 function filteredEvents() {
@@ -235,9 +241,9 @@ function addTracking(row, event) {
   const tracking = local ? JSON.parse(sessionStorage.getItem(key) || "{}") : event;
   const ack = tracking.acknowledged_at;
   const resolved = tracking.resolved_at;
-  if (ack) row.append(node("small", "Acknowledged " + new Date(ack).toLocaleString()));
+  if (ack) row.append(node("small", "Operator acknowledged · " + new Date(ack).toLocaleString()));
   if (resolved) {
-    row.append(node("small", "Resolved " + new Date(resolved).toLocaleString()));
+    row.append(node("small", "Operator closed case · " + new Date(resolved).toLocaleString()));
     return;
   }
   const button = node("button", ack ? "Resolve" : "Acknowledge");
@@ -271,7 +277,8 @@ function renderAlerts() {
     const state = eventState(event);
     const level = event.severity === "WARNING" ? "Warning" : "Critical";
     row.append(node("b", level + " · " + event.machine_id, level === "Warning" ? "warn" : "bad"),
-      node("span", event.message), node("span", state, state === "Recovered" ? "good" : ""),
+      node("span", event.message), node("span", conditionLabel(event, state),
+        state === "Recovered" ? "good" : state === "Alarm ongoing" ? "warn" : ""),
       node("time", new Date(event.created_at).toLocaleString()));
     addTracking(row, event);
     return row;
@@ -287,7 +294,7 @@ function renderAlerts() {
   if (banner) {
     const state = eventState(banner);
     el("notice").classList.toggle("recovered", state === "Recovered");
-    el("notice").textContent = [state, banner.machine_id, banner.message,
+    el("notice").textContent = [conditionLabel(banner, state), banner.machine_id, banner.message,
       new Date(banner.created_at).toLocaleString()].join(" · ");
   }
 }
@@ -354,6 +361,15 @@ async function readJson(path) {
   return response.json();
 }
 
+// A sleeping Render instance cannot serve HTML until it wakes. Once the page
+// loads, offer the independent demo if telemetry is delayed or unavailable.
+const renderDashboard = !demo && location.hostname.endsWith(".onrender.com");
+if (renderDashboard) {
+  setTimeout(() => {
+    if (!health) el("fallback").hidden = false;
+  }, 5000);
+}
+
 async function refresh() {
   if (busy) return;
   if (disconnectedAt !== null) {
@@ -379,6 +395,7 @@ async function refresh() {
       health.history = data[3];
     }
     failed = false;
+    if (renderDashboard) el("fallback").hidden = health.mqtt.connected && machines.some(online);
     identifyDeployment();
     baseMachines = machines;
     const fresh = events.find(e => e.severity === "CRITICAL" && newestAlert !== null && e.id > newestAlert);
@@ -387,6 +404,7 @@ async function refresh() {
     present();
   } catch {
     failed = true;
+    if (renderDashboard) el("fallback").hidden = false;
     el("diagnostics").textContent = "Waiting for the API";
     el("broker").textContent = demo ? "Simulation unavailable" : "○ Broker status unknown";
   } finally {

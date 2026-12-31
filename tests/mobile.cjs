@@ -37,7 +37,11 @@ async function checkMobile() {
     const alert = page.locator(".event").filter({ hasText: "Simulated machine failure" }).first();
     await alert.getByText("Acknowledge", { exact: true }).click();
     await alert.getByText("Resolve", { exact: true }).click();
-    assert.match(await alert.innerText(), /Resolved/);
+    assert.match(await alert.innerText(), /Operator closed case/);
+    assert.match(await alert.innerText(), /Simulation running/);
+    assert.doesNotMatch(await alert.innerText(), /Recovered|Active/);
+    await alert.getByText(/Simulation ended/).waitFor({state: "visible"});
+    assert.match(await alert.innerText(), /Operator closed case/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

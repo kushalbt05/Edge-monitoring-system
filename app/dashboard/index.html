@@ -17,6 +17,9 @@
     <div class="intro"><div><p class="eyebrow">Operations / Telemetry</p><h1>Fleet overview</h1></div>
       <div class="controls"><span id="sync" role="status">Connecting…</span><button id="pause">Pause live</button><button id="refresh">Refresh</button><button id="csv" disabled>Download CSV</button></div>
     </div>
+    <p id="fallback" role="status" hidden>Waiting for live readings. This page retries automatically.
+      <a href="https://edge-monitor-kushalbt05.vercel.app/" target="_blank" rel="noopener">Open the separate simulation demo ↗</a>
+    </p>
     <p id="notice" role="alert" hidden></p>
     <section class="metrics" aria-label="Fleet summary">
       <article><small>Machines online</small><strong id="online">—</strong></article>
@@ -44,6 +47,7 @@
           <select id="severity" aria-label="Filter by severity"><option value="">All severities</option><option value="CRITICAL">Critical</option><option value="WARNING">Warning</option></select>
         </div>
       </div>
+      <small>Resolve closes the operator’s case. Only a fresh reading can confirm sensor recovery.</small>
       <small id="summary"></small><div id="alerts"></div>
     </section>
     <section>

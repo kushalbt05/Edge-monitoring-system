@@ -15,6 +15,14 @@ def _make_test_client(tmp_path) -> TestClient:
     return TestClient(app)
 
 
+def test_docs_describe_storage_without_connecting_to_services():
+    for cloud, storage in [(True, "Supabase PostgreSQL"), (False, "SQLite")]:
+        app = create_app(Settings(edge_cloud=cloud, public_dashboard=cloud))
+        description = app.openapi()["info"]["description"]
+        assert "EMQX" in description and "Mosquitto" in description
+        assert description.endswith(f"**Storage for this instance:** {storage}.")
+
+
 def test_health_endpoint(tmp_path):
     with _make_test_client(tmp_path) as client:
         response = client.get("/health")
