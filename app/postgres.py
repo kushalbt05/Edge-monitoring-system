@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 import threading
 from time import monotonic
 
@@ -15,7 +16,14 @@ from app.storage import TelemetryStore
 class PostgresStore:
     def __init__(self, url, cloud=False):
         self.url = url
-        self.options = {"sslmode": "verify-full", "sslrootcert": "system"} if cloud else {}
+        self.options = {}
+        if cloud:
+            host = psycopg.conninfo.conninfo_to_dict(url).get("host", "")
+            root = "system"
+            if host.endswith(".pooler.supabase.com"):
+                # https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt
+                root = str(Path(__file__).resolve().parents[1] / "deploy" / "supabase-root.crt")
+            self.options = {"sslmode": "verify-full", "sslrootcert": root}
         self.lock = threading.Lock()
         self.connection = None
         self.cleanup_at = 0
