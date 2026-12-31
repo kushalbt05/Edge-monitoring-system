@@ -2,6 +2,7 @@
 
 const el = id => document.getElementById(id);
 const samples = new Map();
+const demo = document.documentElement.hasAttribute("data-demo");
 const clock = new Intl.DateTimeFormat(undefined, {timeStyle: "medium"});
 let machines = [], events = [], health;
 let snapshot = 0, newestAlert = null, paused = false, busy = false, failed = false;
@@ -83,7 +84,7 @@ function renderFleet() {
   el("messages").textContent = health.stats.messages_processed.toLocaleString();
   el("rejected").textContent = health.stats.messages_rejected.toLocaleString();
   el("total-alerts").textContent = health.stats.alerts_recorded.toLocaleString();
-  el("broker").textContent = health.mqtt.connected ? "●  MQTT connected" :
+  el("broker").textContent = demo ? "Simulated telemetry" : health.mqtt.connected ? "●  MQTT connected" :
     health.mqtt.enabled ? "○  MQTT disconnected" : "○  MQTT disabled";
   const selected = el("machine").value;
   const options = machines.map(m => new Option(m.machine_id, m.machine_id));
@@ -131,22 +132,35 @@ function syncLabel() {
   el("pause").setAttribute("aria-pressed", String(paused));
 }
 
+async function readJson(path) {
+  const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(10000)});
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+
 async function refresh() {
   if (busy) return;
   busy = true;
   el("refresh").disabled = true;
   try {
-    const data = await Promise.all(["/health", "/machines", "/alerts?severity=CRITICAL&limit=20"].map(async path => {
-      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
-      if (!response.ok) throw new Error(String(response.status));
-      return response.json();
-    }));
-    [health, machines, events] = data;
-    snapshot = Date.now(); failed = false;
-    recordReadings(snapshot); renderFleet(); renderAlerts();
+    if (demo) {
+      health = await readJson("/api/snapshot");
+      ({machines, events, now: snapshot} = health);
+      for (const machine of machines) {
+        samples.set(machine.machine_id, health.history.filter(p => p.machine_id === machine.machine_id));
+      }
+    } else {
+      [health, machines, events] = await Promise.all(
+        ["/health", "/machines", "/alerts?severity=CRITICAL&limit=20"].map(readJson)
+      );
+      snapshot = Date.now();
+      recordReadings(snapshot);
+    }
+    failed = false;
+    renderFleet(); renderAlerts();
   } catch {
     failed = true;
-    el("broker").textContent = "○  Broker status unknown";
+    el("broker").textContent = demo ? "Simulation unavailable" : "○  Broker status unknown";
   } finally {
     busy = false; el("refresh").disabled = false; syncLabel();
   }
@@ -158,4 +172,4 @@ el("range").onchange = renderCharts;
 el("machine").onchange = renderCharts;
 window.addEventListener("resize", renderCharts);
 refresh();
-setInterval(() => { if (!paused) refresh(); }, 2000);
+setInterval(() => { if (!paused && !document.hidden) refresh(); }, demo ? 3000 : 2000);

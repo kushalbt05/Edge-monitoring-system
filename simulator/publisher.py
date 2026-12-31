@@ -38,22 +38,22 @@ DEFAULT_MACHINES: List[MachineProfile] = [
 
 
 def generate_telemetry(
-    profile: MachineProfile, anomaly_probability: float = 0.12
+    profile: MachineProfile, anomaly_probability: float = 0.12, *, rng=random
 ) -> Dict[str, object]:
     """Generate a realistic telemetry reading with occasional threshold anomalies."""
-    temp = profile.base_temp_c + random.uniform(-3.0, 4.0)
-    pressure = profile.base_pressure_bar + random.uniform(-0.4, 0.5)
-    rpm = max(0.0, profile.base_rpm + random.uniform(-150.0, 150.0))
+    temp = profile.base_temp_c + rng.uniform(-3.0, 4.0)
+    pressure = profile.base_pressure_bar + rng.uniform(-0.4, 0.5)
+    rpm = max(0.0, profile.base_rpm + rng.uniform(-150.0, 150.0))
     status = "RUNNING"
 
-    if random.random() < anomaly_probability:
-        anomaly_type = random.choice(["overheat", "overpressure", "overspeed", "fault"])
+    if rng.random() < anomaly_probability:
+        anomaly_type = rng.choice(["overheat", "overpressure", "overspeed", "fault"])
         if anomaly_type == "overheat":
-            temp = random.uniform(86.0, 96.0)
+            temp = rng.uniform(86.0, 96.0)
         elif anomaly_type == "overpressure":
-            pressure = random.uniform(8.7, 10.2)
+            pressure = rng.uniform(8.7, 10.2)
         elif anomaly_type == "overspeed":
-            rpm = random.uniform(4600.0, 5200.0)
+            rpm = rng.uniform(4600.0, 5200.0)
         elif anomaly_type == "fault":
             status = "FAULT"
             rpm = 0.0

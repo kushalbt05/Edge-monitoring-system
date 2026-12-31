@@ -1,5 +1,9 @@
 # Industrial Telemetry Event Bridge
 
+[Open the live dashboard](https://edge-monitor-kushalbt05.vercel.app/)
+
+The read-only Vercel demo uses the Python simulator and alert rules to generate five minutes of readings on demand. It refreshes every three seconds. Run Docker Compose locally for the full Mosquitto and SQLite pipeline.
+
 A clean, modular Proof of Concept (POC) demonstrating an **OT-to-IT telemetry pipeline**: simulated factory-floor machines publish JSON sensor readings over **MQTT** to an **Eclipse Mosquitto** broker, a Python bridge validates payloads and evaluates industrial alarm thresholds, persists latest state and alert history in **SQLite**, and exposes a **FastAPI** REST API for dashboards or downstream systems.
 
 Designed to be read, run, and explained end-to-end in under a week.
