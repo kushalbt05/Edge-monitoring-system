@@ -7,10 +7,15 @@
   <link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script>
 </head>
 <body>
-  <header><div class="brand"><i aria-hidden="true">∿</i> Edge<span>Monitor</span></div><span id="broker">Checking broker…</span></header>
+  <header><div class="brand"><i aria-hidden="true">∿</i> Edge<span>Monitor</span></div><span id="broker">Checking broker…</span>
+    <nav class="controls"><button id="theme">Light mode</button>
+      <a class="button" href="https://github.com/kushalbt05/Edge-monitoring-system" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
   <main>
+    <a href="#fleet" id="back" hidden>← Fleet overview</a>
     <div class="intro"><div><p class="eyebrow">Operations / Telemetry</p><h1>Fleet overview</h1></div>
-      <div class="controls"><span id="sync" role="status">Connecting…</span><button id="pause">Pause live</button><button id="refresh">Refresh</button></div>
+      <div class="controls"><span id="sync" role="status">Connecting…</span><button id="pause">Pause live</button><button id="refresh">Refresh</button><button id="csv" disabled>Download CSV</button></div>
     </div>
     <p id="notice" role="alert" hidden></p>
     <section class="metrics" aria-label="Fleet summary">
@@ -19,10 +24,33 @@
       <article><small>Messages rejected</small><strong id="rejected">—</strong></article>
       <article><small>Alerts recorded</small><strong id="total-alerts">—</strong></article>
     </section>
-    <section><div class="heading"><h2>Sensor trends</h2><div class="controls"><select id="machine" aria-label="Chart machine"><option>Awaiting machine</option></select><select id="range" aria-label="Chart time window"><option value="60">Last minute</option><option value="300">Last 5 minutes</option></select></div></div>
-      <div class="charts"><article><small><b class="dot teal"></b>Temperature</small><strong id="temp">—</strong><canvas id="temperature_c" aria-label="Temperature trend"></canvas></article><article><small><b class="dot amber"></b>Pressure</small><strong id="press">—</strong><canvas id="pressure_bar" aria-label="Pressure trend"></canvas></article></div>
+    <article id="detail" hidden></article>
+    <section><div class="heading"><h2>Sensor trends</h2><div class="controls"><select id="machine" aria-label="Chart machine"><option>Awaiting machine</option></select><select id="range" aria-label="Chart time window"><option value="60">Last minute</option><option value="300">Last 5 minutes</option></select>
+        <select id="scenario" aria-label="Simulation type"><option value="heat">Overheating</option><option value="fault">Machine failure</option></select>
+        <button id="simulate" disabled>Simulate for 12s</button>
+      </div></div>
+      <p id="simulation" role="status">Simulation affects the selected machine in this tab only.</p>
+      <div class="charts"><article><small><b class="dot teal"></b>Temperature</small><strong id="temp">—</strong><small id="limits"></small><canvas id="temperature_c" aria-label="Temperature trend"></canvas></article><article><small><b class="dot amber"></b>Pressure</small><strong id="press">—</strong><small>Operating pressure · bar</small><canvas id="pressure_bar" aria-label="Pressure trend"></canvas></article></div>
     </section>
-    <section><div class="heading"><h2>Machine readings</h2><small>Offline after 15s without telemetry</small></div><div class="tablewrap"><table><thead><tr><th>Machine</th><th>Connection</th><th>Health</th><th>Operating state</th><th>Temperature</th><th>Pressure</th><th>Speed</th><th>Last seen</th></tr></thead><tbody id="machines"></tbody></table></div></section>
-    <section><div class="heading"><h2>Critical alerts</h2><small>Latest 20 events</small></div><div id="alerts"></div></section>
+    <section><div class="heading"><h2>Machine readings</h2><small>Health % = healthy samples over the last 5 min · Offline after 15s</small></div><div class="tablewrap"><table><thead><tr><th>Machine</th><th>Connection</th><th>Health</th><th>Operating state</th><th>Temperature</th><th>Pressure</th><th>Speed</th><th>Last seen</th></tr></thead><tbody id="machines"></tbody></table></div></section>
+    <section>
+      <div class="heading"><h2>Alert history</h2>
+        <div class="controls">
+          <select id="filter" aria-label="Filter by machine"><option value="">All machines</option></select>
+          <select id="severity" aria-label="Filter by severity"><option value="">All severities</option><option value="CRITICAL">Critical</option><option value="WARNING">Warning</option></select>
+        </div>
+      </div>
+      <small id="summary"></small><div id="alerts"></div>
+    </section>
+    <section>
+      <div class="heading"><h2>System architecture</h2><small>Docker Compose pipeline</small></div>
+      <div class="flow">
+        <article><h3>MQTT · Mosquitto</h3><p>Each simulated machine publishes readings every three seconds. Mosquitto routes them to the bridge by factory line and machine ID.</p></article>
+        <article><h3>Python bridge</h3><p>The subscriber validates sensor ranges and checks temperature, pressure, speed and fault status against the alarm rules.</p></article>
+        <article><h3>SQLite</h3><p>The bridge updates each machine’s latest reading and saves alerts with their timestamps and severity.</p></article>
+        <article><h3>FastAPI dashboard</h3><p>FastAPI serves machine states and alert history. The browser polls for updates and plots the readings.</p></article>
+      </div>
+      <p id="architecture-note">The public demo runs the Python simulator and rules on demand using a rolling five-minute window.</p>
+    </section>
   </main>
 </body></html>

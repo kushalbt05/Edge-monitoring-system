@@ -21,6 +21,7 @@ def health(request: Request) -> dict:
     settings = request.app.state.settings
     return {
         "status": "ok",
+        "temperature_limits": [settings.temp_warning_c, settings.temp_critical_c],
         "mqtt": {
             "enabled": settings.mqtt_enabled,
             "connected": bridge.connected,

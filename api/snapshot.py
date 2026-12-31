@@ -45,6 +45,7 @@ def snapshot(response: Response):
             history.append({
                 "machine_id": machine.machine_id,
                 "time": step * 3000,
+                "healthy": not alerts,
                 "temperature_c": reading["temperature_c"],
                 "pressure_bar": reading["pressure_bar"],
             })
@@ -56,11 +57,12 @@ def snapshot(response: Response):
                     status = "Critical" if any(a.severity.value == "CRITICAL" for a in alerts) else "Warning"
                 machines.append({**reading, "updated_at": timestamp, "health": status})
 
-    critical = [event for event in reversed(events) if event["severity"] == "CRITICAL"]
+    events.reverse()
     return {
         "now": now * 1000,
         "machines": machines,
-        "events": critical[:20],
+        "events": events,
+        "temperature_limits": [settings.temp_warning_c, settings.temp_critical_c],
         "history": history,
         "stats": {"messages_processed": len(history), "messages_rejected": 0, "alerts_recorded": len(events)},
     }
