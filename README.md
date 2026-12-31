@@ -2,11 +2,13 @@
 
 Monitor three simulated factory machines in real time. Track temperature, pressure, and speed, then use the alert history to see which machine crossed a threshold and whether it recovered.
 
-**[Open the live dashboard](https://edge-monitor-kushalbt05.vercel.app/)** · [Run locally](#running-the-project) · [Architecture](#architecture-overview)
+**[Open the live dashboard](https://edge-monitor-kushalbt05-6zs9.onrender.com/)** · [API health](https://edge-monitor-kushalbt05-6zs9.onrender.com/health) · [Cloud architecture](#architecture-overview) · [Run locally](#running-the-project)
 
-[![Fleet dashboard showing PRESS-02 at 92 °C, temperature and pressure charts, machine health, and timestamped alerts](docs/dashboard.png)](https://edge-monitor-kushalbt05.vercel.app/)
+The first visit after idle time may take a minute while Render wakes up. The [Vercel demo](https://edge-monitor-kushalbt05.vercel.app/) generates sample readings on demand.
 
-*PRESS-02 has an active overheating alert at 92 °C. The earlier pressure alert shows “Recovered” because pressure is back below its threshold.*
+[![Live fleet dashboard showing three online machines, PRESS-02 sensor trends and a CNC-01 overspeed alert](docs/dashboard.png)](https://edge-monitor-kushalbt05-6zs9.onrender.com/)
+
+*All three machines are online, but CNC-01 is running above its 4,500 rpm limit. The charts show the last five minutes for PRESS-02.*
 
 ## Dashboard features
 
@@ -23,9 +25,9 @@ Monitor three simulated factory machines in real time. Track temperature, pressu
 | System architecture | Follow a reading from the MQTT publisher through Mosquitto, the Python bridge, SQLite, and FastAPI. |
 | GitHub button | Open the source repository directly from the dashboard header. |
 
-**Try it yourself.** In the [live demo](https://edge-monitor-kushalbt05.vercel.app/), select **PRESS-02**, choose **Overheating**, and click **Simulate for 12s**. Filter the alert history to **PRESS-02** and **Critical**. Watch the timestamped alert as the simulation ends and the next readings arrive.
+**Try it yourself.** In the [live dashboard](https://edge-monitor-kushalbt05-6zs9.onrender.com/), select **PRESS-02**, choose **Overheating**, and click **Simulate for 12s**. Filter the alert history to **PRESS-02** and **Critical**. Watch the timestamped alert as the simulation ends and the next readings arrive.
 
-The public demo generates a rolling five-minute window with the Python simulator and alert rules. It refreshes every three seconds. Run Docker Compose locally to stream messages through Mosquitto and save alert history in SQLite.
+The Render dashboard reads shared telemetry. Incident simulations and alert acknowledgements stay in your browser tab. Run Docker Compose locally to persist operator actions in SQLite.
 
 ## Edge reliability and performance
 
@@ -38,15 +40,41 @@ The public demo generates a rolling five-minute window with the Python simulator
 
 Run a second bridge with a persistent SQLite volume behind HTTPS. Set `RECEIVER_TOKEN` there. On the sending bridge, set `CLOUD_SYNC_URL` to the receiver’s full HTTPS URL ending in `/sync` and set `CLOUD_SYNC_TOKEN` to the matching secret. Pass these through the environment before starting Compose. Leave them unset for local-only operation.
 
-Each new valid reading enters the durable outbox in the same transaction as its history entry. The worker sends up to 100 readings at a time and retries failures with backoff up to 60 seconds. The receiver commits to its SQLite `replica` table before acknowledging a batch. Replays use the machine and UTC timestamp as the unique key. Use `/health` to inspect the queue. The public portfolio deployment is a stateless simulator and benchmark service. It does not accept sync writes.
+Each new valid reading enters the durable outbox in the same transaction as its history entry. The worker sends up to 100 readings at a time and retries failures with backoff up to 60 seconds. The receiver commits to its SQLite `replica` table before acknowledging a batch. Replays use the machine and UTC timestamp as the unique key. Use `/health` to inspect the queue. This optional SQLite replication path is separate from the hosted dashboard. Both public demos reject sync writes.
 
 ## Attribution
 
 This project builds on [Industrial Telemetry Event Bridge by 1stmikhail](https://github.com/1stmikhail/industrial-telemetry-event-bridge), distributed under the [MIT license](LICENSE). The original project supplied the MQTT bridge, simulator, validation rules, SQLite state and alert storage, FastAPI endpoints, Docker Compose setup and baseline tests.
 
-Kushal B T’s version adds the interactive dashboard, hosted simulation, benchmark, alert workflow, persistent sensor history, delivery safeguards, sync queue, and GitHub Actions checks.
+Kushal B T’s version adds the interactive dashboard, Render deployment, EMQX integration, Supabase storage, hosted simulation, benchmark, alert workflow, persistent sensor history, delivery safeguards, sync queue, and GitHub Actions checks.
 
 ## Architecture Overview
+
+### Live cloud deployment
+
+```mermaid
+flowchart TD
+    subgraph Render["Render Free · one Python web service"]
+        S["Factory simulator"]
+        B["MQTT subscriber and alert rules"]
+        A["FastAPI and dashboard"]
+    end
+    S -->|"MQTT over TLS · QoS 1"| M["EMQX Serverless"]
+    M -->|"factory/+/+/telemetry"| B
+    B -->|"Validated samples and alerts"| P[("Supabase PostgreSQL")]
+    P -->|"Current state and history"| A
+    A -->|"HTTPS"| U["Browser"]
+```
+
+1. **Publish.** While the [Render service](render.yaml) is awake, the [simulator](app/main.py) publishes temperature, pressure, speed and operating state for CNC-01, PRESS-02 and PACK-03 every ten seconds.
+2. **Route.** EMQX Serverless authenticates the MQTT client on TLS port 8883 and routes messages by factory line and machine ID.
+3. **Evaluate.** The [Python subscriber](app/mqtt_bridge.py) validates readings and applies [alarm rules](app/rules.py). Duplicate deliveries do not generate duplicate alerts. Late readings enter history without replacing newer state.
+4. **Persist.** The [PostgreSQL store](app/postgres.py) connects through the Supabase session pooler on port 5432 with full TLS verification. It stores samples and alerts in the private `edge_monitor` schema and periodically removes records older than 48 hours during ingestion.
+5. **Display.** FastAPI serves the dashboard and read-only telemetry over HTTPS. Inspect [machines](https://edge-monitor-kushalbt05-6zs9.onrender.com/machines), [history](https://edge-monitor-kushalbt05-6zs9.onrender.com/history) and [alerts](https://edge-monitor-kushalbt05-6zs9.onrender.com/alerts). The browser never needs broker or database credentials.
+
+**Free-tier limits.** Render can sleep after 15 minutes without inbound traffic. Publishing and ingestion pause until the service wakes. EMQX is configured to suspend at its free quota with a $0 spending limit. The separate Vercel demo uses the simulator and rules on demand and has no persistent telemetry feed.
+
+### Local Docker Compose
 
 ```text
 +-----------------------+        MQTT (QoS 1)         +--------------------+
@@ -81,8 +109,9 @@ Edge-monitoring-system/
 │   ├── config.py          # Environment variables & alarm thresholds
 │   ├── models.py          # Pydantic schemas (TelemetryPayload, MachineState, AlertEvent)
 │   ├── rules.py           # JSON parsing, physical sensor range checks & threshold rules
+│   ├── postgres.py        # Hosted telemetry and alerts in Supabase
 │   ├── storage.py         # Thread-safe SQLite repository (latest state + alert history)
-│   ├── mqtt_bridge.py     # paho-mqtt subscriber connecting broker -> rules -> SQLite
+│   ├── mqtt_bridge.py     # paho-mqtt subscriber connecting broker -> rules -> storage
 │   ├── api.py             # FastAPI REST endpoints
 │   ├── main.py            # App factory & lifespan startup/shutdown wiring
 │   └── sync.py            # Durable outbox delivery and retries
@@ -231,7 +260,7 @@ pytest -v
 
 ## Key Engineering Trade-Offs
 
-- **SQLite vs. Time-Series DB (TimescaleDB / InfluxDB):** SQLite keeps the POC zero-setup and easy to inspect, storing only latest machine state + alert history. In production with high-frequency sensors (100+ Hz across hundreds of assets), you would write raw telemetry to a time-series database and keep hot state in Redis.
+- **SQLite vs. Time-Series DB (TimescaleDB / InfluxDB):** SQLite keeps the POC zero-setup and easy to inspect, storing machine state, readings and alerts locally. In production with high-frequency sensors (100+ Hz across hundreds of assets), you would write raw telemetry to a time-series database and keep hot state in Redis.
 - **In-Process MQTT Subscriber vs. Separate Worker Service:** Running `paho-mqtt`'s background thread inside the FastAPI process keeps deployment simple (one container). In production, separating the ingestion worker from the REST API lets you scale API replicas without duplicating MQTT subscriptions (or requires MQTT v5 shared subscriptions `$share/<group>/<topic>`).
 - **QoS 1 (At-Least-Once) Delivery:** Both publisher and subscriber use MQTT QoS 1 so transient disconnects don't silently drop alarms. Each machine must provide a unique timestamp per reading. The first reading at each machine and UTC timestamp wins. Older readings enter history without replacing current state or generating stale alarms. Identical invalid or timestamp-free payloads on the same topic are suppressed for two seconds because they lack a reliable event identity. Naive timestamps are treated as UTC.
 - **Local Security:** Mosquitto is configured with `allow_anonymous true` over plain TCP (`1883`) for local onboarding. Production deployments should enforce TLS (`8883`), client certificates or username/password ACLs, and topic-level authorization per machine.
