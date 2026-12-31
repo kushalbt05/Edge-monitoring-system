@@ -6,9 +6,19 @@ Monitor three simulated factory machines in real time. Track temperature, pressu
 
 The first visit after idle time may take a minute while Render wakes up. The [Vercel demo](https://edge-monitor-kushalbt05.vercel.app/) generates sample readings on demand.
 
-[![Live fleet dashboard showing three online machines, PRESS-02 sensor trends and a CNC-01 overspeed alert](docs/dashboard.png)](https://edge-monitor-kushalbt05-6zs9.onrender.com/)
+[![Fleet overview with all three machines online and five minutes of PRESS-02 temperature and pressure readings](docs/dashboard.png)](https://edge-monitor-kushalbt05-6zs9.onrender.com/)
 
-*All three machines are online, but CNC-01 is running above its 4,500 rpm limit. The charts show the last five minutes for PRESS-02.*
+## Cloud and Local Docker
+
+[Open System architecture](https://edge-monitor-kushalbt05-6zs9.onrender.com/#architecture) and switch between **Cloud** and **Local Docker** to follow a reading from the simulator to the browser. Switching views leaves the live data source unchanged.
+
+**Cloud** · Render runs the simulator and FastAPI. EMQX routes MQTT messages, and Supabase PostgreSQL stores readings and alerts.
+
+![Cloud architecture. Render runs the simulator and FastAPI. EMQX routes MQTT messages, and Supabase PostgreSQL stores readings and alerts.](docs/architecture-cloud.png)
+
+**Local Docker** · Docker Compose runs the simulator, Mosquitto and the Python bridge. SQLite stores readings and alerts in a persistent volume.
+
+![Local Docker architecture. Docker Compose runs the simulator, Mosquitto and the Python bridge. SQLite stores readings and alerts in a persistent volume.](docs/architecture-docker.png)
 
 ## Dashboard features
 
