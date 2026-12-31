@@ -61,15 +61,29 @@
         <small id="result" role="status">Median of five trials. Cloud elapsed time includes the network round trip. Payload size excludes headers.</small>
       </article>
     </section>
-    <section>
-      <div class="heading"><h2>System architecture</h2><small>Docker Compose pipeline</small></div>
-      <div class="flow">
-        <article><h3>MQTT · Mosquitto</h3><p>Each simulated machine publishes readings every three seconds. Mosquitto routes them to the bridge by factory line and machine ID.</p></article>
-        <article><h3>Python bridge</h3><p>The subscriber validates sensor ranges and checks temperature, pressure, speed and fault status against the alarm rules.</p></article>
-        <article><h3>SQLite</h3><p>The bridge updates each machine’s latest reading and saves alerts with their timestamps and severity.</p></article>
-        <article><h3>FastAPI dashboard</h3><p>FastAPI serves machine states and alert history. The browser polls for updates and plots the readings.</p></article>
+    <section id="architecture" aria-labelledby="architecture-title">
+      <div class="heading">
+        <h2 id="architecture-title">System architecture</h2>
+        <div class="controls" role="group" aria-label="View architecture">
+          <button aria-controls="cloud-flow" aria-pressed="true">Cloud</button>
+          <button aria-controls="docker-flow" aria-pressed="false">Local Docker</button>
+        </div>
       </div>
-      <p id="architecture-note">The public demo runs the Python simulator and rules on demand using a rolling five-minute window.</p>
+      <div id="cloud-flow" class="flow">
+        <article><small>01 · Publish</small><h3>Render simulator</h3><p>While the service is awake, Python publishes temperature, pressure, speed and machine status every ten seconds.</p></article>
+        <article><small>02 · Route</small><h3>EMQX Serverless</h3><p>The broker receives MQTT messages over TLS on port 8883 and routes them by factory line and machine ID.</p></article>
+        <article><small>03 · Process</small><h3>Python on Render</h3><p>The subscriber validates readings, filters duplicates and checks alarm thresholds. Late readings stay in history without replacing current values.</p></article>
+        <article><small>04 · Store</small><h3>Supabase PostgreSQL</h3><p>The bridge writes readings and alerts through a TLS session pooler. During ingestion it removes records older than 48 hours.</p></article>
+        <article><small>05 · Display</small><h3>FastAPI on Render</h3><p>The browser polls read-only telemetry over HTTPS. Simulation controls and alert acknowledgements affect only this tab.</p></article>
+      </div>
+      <div id="docker-flow" class="flow" hidden>
+        <article><small>01 · Publish</small><h3>Factory simulator</h3><p>Docker Compose starts a Python publisher that sends simulated machine readings every three seconds.</p></article>
+        <article><small>02 · Route</small><h3>MQTT · Mosquitto</h3><p>The local broker routes messages to the bridge on the Compose network over port 1883.</p></article>
+        <article><small>03 · Process</small><h3>Python bridge</h3><p>The subscriber validates sensor ranges and checks temperature, pressure, speed and fault status against the alarm rules.</p></article>
+        <article><small>04 · Store</small><h3>SQLite</h3><p>A Docker volume keeps readings, alerts and operator actions available across container restarts.</p></article>
+        <article><small>05 · Display</small><h3>Local FastAPI</h3><p>FastAPI serves the dashboard on localhost:8000. The browser polls the local API for machine states, trends and alerts.</p></article>
+      </div>
+      <p id="architecture-note"></p>
     </section>
   </main>
   <script src="/benchmark.js"></script>

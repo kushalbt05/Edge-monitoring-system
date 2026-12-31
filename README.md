@@ -22,7 +22,7 @@ The first visit after idle time may take a minute while Render wakes up. The [Ve
 | Alert filters | Narrow the history by machine and severity to investigate a particular incident. |
 | CSV reports | Download the latest readings and health indicators for the fleet or a single machine. |
 | Light and dark modes | Switch themes and keep your preference across visits. |
-| System architecture | Follow a reading from the MQTT publisher through Mosquitto, the Python bridge, SQLite, and FastAPI. |
+| System architecture | Switch between [Cloud](https://edge-monitor-kushalbt05-6zs9.onrender.com/#architecture) (Render, EMQX and Supabase) and Local Docker (Mosquitto, Python and SQLite). |
 | GitHub button | Open the source repository directly from the dashboard header. |
 
 **Try it yourself.** In the [live dashboard](https://edge-monitor-kushalbt05-6zs9.onrender.com/), select **PRESS-02**, choose **Overheating**, and click **Simulate for 12s**. Filter the alert history to **PRESS-02** and **Critical**. Watch the timestamped alert as the simulation ends and the next readings arrive.

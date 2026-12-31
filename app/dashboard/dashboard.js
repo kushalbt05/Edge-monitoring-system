@@ -5,6 +5,34 @@ const samples = new Map();
 let disconnectedAt = null;
 let frozenTime = 0;
 const demo = document.documentElement.hasAttribute("data-demo");
+const architectureButtons = document.querySelectorAll("#architecture button[aria-controls]");
+function showArchitecture(panel) {
+  for (const button of architectureButtons) {
+    const id = button.getAttribute("aria-controls");
+    button.setAttribute("aria-pressed", String(id === panel));
+    el(id).hidden = id !== panel;
+  }
+}
+let architectureSelected = false;
+for (const button of architectureButtons) {
+  button.onclick = () => {
+    architectureSelected = true;
+    showArchitecture(button.getAttribute("aria-controls"));
+  };
+}
+
+function identifyDeployment() {
+  const note = el("architecture-note");
+  if (note.textContent) return;
+  if (demo) {
+    note.textContent = "This Vercel demo generates five minutes of readings on demand. The diagrams show the two MQTT deployments.";
+  } else if (health.sync.state === "Supabase") {
+    note.textContent = "Current deployment · Cloud. Publishing and ingestion pause when the free web service sleeps.";
+  } else {
+    note.textContent = "Current deployment · Local. Switching diagrams leaves your data source unchanged.";
+    if (!architectureSelected) showArchitecture("docker-flow");
+  }
+}
 const clock = new Intl.DateTimeFormat(undefined, {timeStyle: "medium"});
 let machines = [], events = [], health;
 let snapshot = 0, newestAlert = null, paused = false, busy = false, failed = false;
@@ -351,6 +379,7 @@ async function refresh() {
       health.history = data[3];
     }
     failed = false;
+    identifyDeployment();
     baseMachines = machines;
     const fresh = events.find(e => e.severity === "CRITICAL" && newestAlert !== null && e.id > newestAlert);
     if (fresh && !activeTrial()) notice = fresh;
@@ -407,7 +436,7 @@ el("filter").onchange = changeFilter;
 el("severity").onchange = changeFilter;
 window.addEventListener("hashchange", () => {
   if (health) present();
-  window.scrollTo(0, 0);
+  if (location.hash !== "#architecture") window.scrollTo(0, 0);
 });
 el("disconnect").onclick = () => {
   if (busy || !health) return;

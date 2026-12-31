@@ -9,10 +9,23 @@ async function checkMobile() {
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.DASHBOARD_URL || "http://127.0.0.1:8000/");
     await page.waitForSelector("#machines tr:nth-child(3)");
+    const architecture = page.locator("#architecture");
+    const cloud = architecture.getByRole("button", { name: "Cloud", exact: true });
+    const docker = architecture.getByRole("button", { name: "Local Docker" });
+    assert.equal(await docker.getAttribute("aria-pressed"), "true");
+    assert.match(await architecture.innerText(), /Mosquitto/);
+    assert.match(await architecture.innerText(), /SQLite/);
+    await cloud.click();
+    assert.equal(await page.locator("#docker-flow").isVisible(), false);
+    for (const name of ["Render", "EMQX", "Supabase"]) {
+      assert.ok((await architecture.innerText()).includes(name));
+    }
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
+    await docker.click();
+    assert.equal(await page.locator("#cloud-flow").isVisible(), false);
     await page.click("#theme");
     await page.click("#disconnect");
     await page.waitForSelector("#broker:text('Simulated MQTT outage')");
