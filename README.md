@@ -1,12 +1,31 @@
-# Industrial Telemetry Event Bridge
+# Edge Monitoring System
 
-[Open the live dashboard](https://edge-monitor-kushalbt05.vercel.app/)
+Monitor three simulated factory machines in real time. Track temperature, pressure, and speed, then use the alert history to see which machine crossed a threshold and whether it recovered.
 
-The read-only Vercel demo uses the Python simulator and alert rules to generate five minutes of readings on demand. It refreshes every three seconds. Run Docker Compose locally for the full Mosquitto and SQLite pipeline.
+**[Open the live dashboard](https://edge-monitor-kushalbt05.vercel.app/)** · [Run locally](#running-the-project) · [Architecture](#architecture-overview)
 
-A clean, modular Proof of Concept (POC) demonstrating an **OT-to-IT telemetry pipeline**: simulated factory-floor machines publish JSON sensor readings over **MQTT** to an **Eclipse Mosquitto** broker, a Python bridge validates payloads and evaluates industrial alarm thresholds, persists latest state and alert history in **SQLite**, and exposes a **FastAPI** REST API for dashboards or downstream systems.
+[![Fleet dashboard showing PRESS-02 at 92 °C, temperature and pressure charts, machine health, and timestamped alerts](docs/dashboard.png)](https://edge-monitor-kushalbt05.vercel.app/)
 
-Designed to be read, run, and explained end-to-end in under a week.
+*PRESS-02 has an active overheating alert at 92 °C. The earlier pressure alert shows “Recovered” because pressure is back below its threshold.*
+
+## Dashboard features
+
+| Feature | What you can do |
+| --- | --- |
+| Machine detail pages | Select a machine ID to view its readings, trends, and alerts together. Machines appear offline after 15 seconds without telemetry. |
+| Machine health | Check the current state alongside the percentage of healthy readings observed over the last five minutes. |
+| Temperature thresholds | Compare readings with the dashed warning and critical lines, set by default to 75 °C and 85 °C. |
+| Incident simulation | Trigger overheating or a machine failure for 12 seconds in your browser tab. |
+| Alert timestamps and recovery | See when an incident occurred in local time and distinguish active alerts from recovered ones. |
+| Alert filters | Narrow the history by machine and severity to investigate a particular incident. |
+| CSV reports | Download the latest readings and health indicators for the fleet or a single machine. |
+| Light and dark modes | Switch themes and keep your preference across visits. |
+| System architecture | Follow a reading from the MQTT publisher through Mosquitto, the Python bridge, SQLite, and FastAPI. |
+| GitHub button | Open the source repository directly from the dashboard header. |
+
+**Try it yourself.** In the [live demo](https://edge-monitor-kushalbt05.vercel.app/), select **PRESS-02**, choose **Overheating**, and click **Simulate for 12s**. Filter the alert history to **PRESS-02** and **Critical**. Watch the timestamped alert as the simulation ends and the next readings arrive.
+
+The public demo generates a rolling five-minute window with the Python simulator and alert rules. It refreshes every three seconds. Run Docker Compose locally to stream messages through Mosquitto and save alert history in SQLite.
 
 ## Architecture Overview
 
@@ -36,8 +55,10 @@ Designed to be read, run, and explained end-to-end in under a week.
 ## Project Structure
 
 ```text
-industrial-telemetry-event-bridge/
+Edge-monitoring-system/
+├── api/snapshot.py        # Public demo with five minutes of simulated readings
 ├── app/
+│   ├── dashboard/         # Browser dashboard, charts, and simulation controls
 │   ├── config.py          # Environment variables & alarm thresholds
 │   ├── models.py          # Pydantic schemas (TelemetryPayload, MachineState, AlertEvent)
 │   ├── rules.py           # JSON parsing, physical sensor range checks & threshold rules
