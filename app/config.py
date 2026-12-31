@@ -17,6 +17,10 @@ class Settings:
     db_path: str = os.getenv("DB_PATH", "telemetry.db")
     max_alerts_default: int = int(os.getenv("MAX_ALERTS_DEFAULT", "50"))
 
+    cloud_sync_url: str = os.getenv("CLOUD_SYNC_URL", "")
+    cloud_sync_token: str = os.getenv("CLOUD_SYNC_TOKEN", "")
+    receiver_token: str = os.getenv("RECEIVER_TOKEN", "")
+
     # Alert thresholds (industrial operating limits)
     temp_warning_c: float = float(os.getenv("TEMP_WARNING_C", "75.0"))
     temp_critical_c: float = float(os.getenv("TEMP_CRITICAL_C", "85.0"))

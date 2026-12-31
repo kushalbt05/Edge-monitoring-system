@@ -2,7 +2,8 @@
 
 const el = id => document.getElementById(id);
 const samples = new Map();
-const localHistory = new Map();
+let disconnectedAt = null;
+let frozenTime = 0;
 const demo = document.documentElement.hasAttribute("data-demo");
 const clock = new Intl.DateTimeFormat(undefined, {timeStyle: "medium"});
 let machines = [], events = [], health;
@@ -27,15 +28,6 @@ function node(tag, text, className = "") {
   element.textContent = text;
   element.className = className;
   return element;
-}
-
-function recordReadings(now) {
-  for (const machine of machines) {
-    const points = localHistory.get(machine.machine_id) || [];
-    const time = Date.parse(machine.updated_at);
-    if (points.at(-1)?.time !== time) points.push({...machine, time, healthy:machine.health === "Healthy"});
-    localHistory.set(machine.machine_id, points.filter(point => point.time >= now - 300000));
-  }
 }
 
 function drawChart(key, unit, color, now) {
@@ -114,7 +106,12 @@ function renderFleet() {
   el("messages").textContent = health.stats.messages_processed.toLocaleString();
   el("rejected").textContent = health.stats.messages_rejected.toLocaleString();
   el("total-alerts").textContent = health.stats.alerts_recorded.toLocaleString();
-  el("broker").textContent = demo ? "Simulated telemetry" : health.mqtt.connected ? "●  MQTT connected" :
+  const latency = health.processing_ms == null ? "Waiting" : health.processing_ms.toFixed(3) + " ms";
+  el("diagnostics").textContent = demo ? "Snapshot generation · " + latency :
+    "Last ingestion · " + latency + " · Duplicates " + health.stats.duplicates +
+    " · Late " + health.stats.late + " · Cloud sync " + health.sync.state + " · Queued " + health.sync.pending;
+  el("disconnect").disabled = busy && !health;
+  el("broker").textContent = disconnectedAt !== null ? "○ Simulated MQTT outage" : demo ? "Simulated telemetry" : health.mqtt.connected ? "●  MQTT connected" :
     health.mqtt.enabled ? "○  MQTT disconnected" : "○  MQTT disabled";
   const id = detailId();
   const fleet = visibleMachines();
@@ -127,7 +124,7 @@ function renderFleet() {
   el("machine").hidden = Boolean(id);
   el("filter").hidden = Boolean(id);
   el("csv").disabled = !fleet.length;
-  el("simulate").disabled = !fleet.length || paused || Boolean(activeTrial());
+  el("simulate").disabled = !fleet.length || paused || disconnectedAt !== null || Boolean(activeTrial());
   if (id) {
     const m = fleet[0];
     el("detail").textContent = m ? [
@@ -200,6 +197,45 @@ function filteredEvents() {
   ).sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
+function trackingKey(event) {
+  return "alert:" + (event.id ?? event.created_at) + ":" + event.machine_id;
+}
+
+function addTracking(row, event) {
+  const local = demo || event.end;
+  const key = trackingKey(event);
+  const tracking = local ? JSON.parse(sessionStorage.getItem(key) || "{}") : event;
+  const ack = tracking.acknowledged_at;
+  const resolved = tracking.resolved_at;
+  if (ack) row.append(node("small", "Acknowledged " + new Date(ack).toLocaleString()));
+  if (resolved) {
+    row.append(node("small", "Resolved " + new Date(resolved).toLocaleString()));
+    return;
+  }
+  const button = node("button", ack ? "Resolve" : "Acknowledge");
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      if (local) {
+        tracking[ack ? "resolved_at" : "acknowledged_at"] = new Date().toISOString();
+        sessionStorage.setItem(key, JSON.stringify(tracking));
+      } else {
+        const response = await fetch("/alerts/" + event.id + "/" + (ack ? "resolve" : "acknowledge"),
+          {method:"POST"});
+        if (!response.ok) throw new Error("Alert update failed");
+        const updated = await response.json();
+        const current = events.find(item => item.id === event.id);
+        if (current) Object.assign(current, updated);
+      }
+      renderAlerts();
+    } catch {
+      button.disabled = false;
+      button.textContent = "Retry " + (ack ? "resolution" : "acknowledgement");
+    }
+  };
+  row.append(button);
+}
+
 function renderAlerts() {
   const list = filteredEvents();
   const rows = list.map(event => {
@@ -209,10 +245,12 @@ function renderAlerts() {
     row.append(node("b", level + " · " + event.machine_id, level === "Warning" ? "warn" : "bad"),
       node("span", event.message), node("span", state, state === "Recovered" ? "good" : ""),
       node("time", new Date(event.created_at).toLocaleString()));
+    addTracking(row, event);
     return row;
   });
   el("summary").textContent = list.length + " matching events · " +
-    (demo ? "Last 5 minutes" : "Latest 500 alerts") + " · Local time";
+    (demo ? "Last 5 minutes" : "Latest 500 alerts") + " · Local time" +
+    (demo ? " · Tracking saved in this tab" : " · Simulated alerts tracked in this tab");
   const scroll = el("alerts").scrollTop;
   el("alerts").replaceChildren(...(rows.length ? rows : [node("p", "No matching alerts", "empty")]));
   el("alerts").scrollTop = scroll;
@@ -236,7 +274,7 @@ function present() {
   });
   for (const machine of machines) {
     const id = machine.machine_id;
-    const points = demo ? health.history.filter(p => p.machine_id === id) : localHistory.get(id) || [];
+    const points = health.history.filter(p => p.machine_id === id);
     const simulated = trials.filter(t => t.machine_id === id);
     const original = points.filter(p => !simulated.some(t =>
       p.time >= Date.parse(t.created_at) && p.time < t.end));
@@ -248,7 +286,8 @@ function present() {
     }
     samples.set(id, original.sort((a,b) => a.time - b.time));
   }
-  el("simulation").textContent = trial ? "Simulating " + trial.machine_id + " · " +
+  el("simulation").textContent = disconnectedAt !== null ?
+    "This tab is holding the last readings. Machines go offline after 15 seconds. Reconnect to catch up." : trial ? "Simulating " + trial.machine_id + " · " +
     Math.ceil((trial.end - snapshot) / 1000) + "s remaining in this tab" :
     "Simulation affects the selected machine in this tab only.";
   renderFleet();
@@ -269,12 +308,14 @@ function simulate() {
   trials.unshift(trial);
   notice = trial;
   present();
+  syncLabel();
 }
 
 function syncLabel() {
   const time = snapshot ? " · " + clock.format(snapshot) : "";
-  el("sync").textContent = (failed ? "API unavailable" : paused ? "Paused" : "Live") + time;
-  el("simulate").disabled = paused || failed || !visibleMachines().length || Boolean(activeTrial());
+  el("sync").textContent = (failed ? "API unavailable" : paused ? "Paused" : disconnectedAt !== null ? "Disconnected" : "Live") + time;
+  el("disconnect").disabled = busy || !health || Boolean(activeTrial());
+  el("simulate").disabled = disconnectedAt !== null || paused || failed || !visibleMachines().length || Boolean(activeTrial());
   el("pause").textContent = paused ? "Resume live" : "Pause live";
   el("pause").setAttribute("aria-pressed", String(paused));
 }
@@ -287,7 +328,14 @@ async function readJson(path) {
 
 async function refresh() {
   if (busy) return;
+  if (disconnectedAt !== null) {
+    snapshot = frozenTime + Date.now() - disconnectedAt;
+    present();
+    syncLabel();
+    return;
+  }
   busy = true;
+  el("disconnect").disabled = true;
   el("refresh").disabled = true;
   try {
     if (demo) {
@@ -295,11 +343,12 @@ async function refresh() {
       ({machines, events, now: snapshot} = health);
 
     } else {
-      [health, machines, events] = await Promise.all(
-        ["/health", "/machines", "/alerts?limit=500"].map(readJson)
+      const data = await Promise.all(
+        ["/health", "/machines", "/alerts?limit=500", "/history"].map(readJson)
       );
       snapshot = Date.now();
-      recordReadings(snapshot);
+      [health, machines, events] = data;
+      health.history = data[3];
     }
     failed = false;
     baseMachines = machines;
@@ -309,7 +358,12 @@ async function refresh() {
     present();
   } catch {
     failed = true;
-    el("broker").textContent = demo ? "Simulation unavailable" : "○  Broker status unknown";
+    const latency = health.processing_ms == null ? "Waiting" : health.processing_ms.toFixed(3) + " ms";
+  el("diagnostics").textContent = demo ? "Snapshot generation · " + latency :
+    "Last ingestion · " + latency + " · Duplicates " + health.stats.duplicates +
+    " · Late " + health.stats.late + " · Cloud sync " + health.sync.state + " · Queued " + health.sync.pending;
+  el("disconnect").disabled = busy && !health;
+  el("broker").textContent = disconnectedAt !== null ? "○ Simulated MQTT outage" : demo ? "Simulation unavailable" : "○  Broker status unknown";
   } finally {
     busy = false; el("refresh").disabled = false; syncLabel();
   }
@@ -359,6 +413,19 @@ window.addEventListener("hashchange", () => {
   if (health) present();
   window.scrollTo(0, 0);
 });
+el("disconnect").onclick = () => {
+  if (busy || !health) return;
+  if (disconnectedAt === null) {
+    disconnectedAt = Date.now();
+    frozenTime = snapshot;
+    el("disconnect").textContent = "Reconnect MQTT";
+    paused = false;
+  } else {
+    disconnectedAt = null;
+    el("disconnect").textContent = "Simulate MQTT disconnect";
+  }
+  refresh();
+};
 el("refresh").onclick = refresh;
 el("pause").onclick = () => { paused = !paused; syncLabel(); if (!paused) refresh(); };
 el("range").onchange = renderCharts;

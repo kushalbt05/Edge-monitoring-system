@@ -2,6 +2,7 @@
 
 import json
 import logging
+from time import perf_counter
 from typing import Optional
 
 import paho.mqtt.client as mqtt
@@ -22,6 +23,9 @@ class MQTTTelemetryBridge:
         self.connected: bool = False
         self.messages_processed: int = 0
         self.messages_rejected: int = 0
+        self.duplicates = 0
+        self.late = 0
+        self.processing_ms = None
         self._client: Optional[mqtt.Client] = None
 
     def start(self) -> None:
@@ -60,8 +64,9 @@ class MQTTTelemetryBridge:
     def stop(self) -> None:
         """Gracefully stop the MQTT client loop and disconnect."""
         if self._client is not None:
-            self._client.loop_stop()
             self._client.disconnect()
+            self._client.loop_stop()
+            self._client = None
             self.connected = False
             logger.info(json.dumps({"event": "mqtt_bridge_stopped"}))
 
@@ -104,52 +109,19 @@ class MQTTTelemetryBridge:
 
     def ingest_raw_payload(self, raw_bytes: bytes, topic: str) -> EvaluationResult:
         """Core ingestion pipeline shared by live MQTT messages and demo/test endpoints."""
+        start = perf_counter()
         result = process_raw_message(raw_bytes, topic, self.settings)
-
-        if result.is_valid and result.payload is not None:
+        outcome, result.alerts = self.store.ingest(
+            result.payload, topic, result.alerts, raw_bytes, queue=bool(self.settings.cloud_sync_url)
+        )
+        self.processing_ms = round((perf_counter() - start) * 1000, 4)
+        if outcome == "accepted":
             self.messages_processed += 1
-            self.store.upsert_machine_state(result.payload, topic)
-            logger.info(
-                json.dumps(
-                    {
-                        "event": "telemetry_ingested",
-                        "machine_id": result.payload.machine_id,
-                        "topic": topic,
-                        "temperature_c": result.payload.temperature_c,
-                        "pressure_bar": result.payload.pressure_bar,
-                        "status": result.payload.status.value,
-                        "rpm": result.payload.rpm,
-                        "alerts_triggered": len(result.alerts),
-                    }
-                )
-            )
+        elif outcome == "duplicate":
+            self.duplicates += 1
+        elif outcome == "late":
+            self.late += 1
         else:
             self.messages_rejected += 1
-            logger.warning(
-                json.dumps(
-                    {
-                        "event": "telemetry_rejected",
-                        "topic": topic,
-                        "reasons": [a.rule for a in result.alerts],
-                    }
-                )
-            )
-
-        if result.alerts:
-            stored_alerts = self.store.add_alerts(result.alerts)
-            result.alerts = stored_alerts
-            for alert in stored_alerts:
-                logger.warning(
-                    json.dumps(
-                        {
-                            "event": "alert_recorded",
-                            "alert_id": alert.id,
-                            "machine_id": alert.machine_id,
-                            "rule": alert.rule,
-                            "severity": alert.severity.value,
-                            "message": alert.message,
-                        }
-                    )
-                )
-
+        logger.info("MQTT %s topic=%s alerts=%d latency_ms=%s", outcome, topic, len(result.alerts), self.processing_ms)
         return result

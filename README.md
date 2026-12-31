@@ -27,6 +27,25 @@ Monitor three simulated factory machines in real time. Track temperature, pressu
 
 The public demo generates a rolling five-minute window with the Python simulator and alert rules. It refreshes every three seconds. Run Docker Compose locally to stream messages through Mosquitto and save alert history in SQLite.
 
+## Edge reliability and performance
+
+- **Latency and delivery.** The local dashboard reports processing time from parsing through the SQLite commit, plus counts of duplicates and late arrivals. `GET /history?minutes=5&machine_id=PRESS-02` returns persisted readings in event order. The API supports up to 10,000 samples per query and a 30-day query window. History accumulates on disk until an operator archives it.
+- **Connection simulation.** Select **Simulate MQTT disconnect** to freeze the current tab’s feed. Watch machines go offline after 15 seconds, then select **Reconnect MQTT** to reload readings. Other subscribers keep running. CI also stops and restarts the real Mosquitto container and checks that ingestion resumes.
+- **Alert workflow.** Acknowledge an alert and mark it resolved independently of whether the sensor has recovered. SQLite stores both timestamps locally. The public demo and browser simulations store operator actions in the current tab.
+- **Benchmark.** Select **Run benchmark** to count readings at or above 85 °C in the same 1,000 generated values in browser JavaScript and remote Python. The browser averages repeated passes within each trial for clock precision. The dashboard reports five-trial medians, cloud compute time, round-trip time, the difference in elapsed time, and JSON request bytes per batch. Only generated values go to the benchmark endpoint. Network conditions and the two runtimes affect results. This measures a threshold check, not the full MQTT pipeline.
+
+### Optional cloud synchronization
+
+Run a second bridge with a persistent SQLite volume behind HTTPS. Set `RECEIVER_TOKEN` there. On the sending bridge, set `CLOUD_SYNC_URL` to the receiver’s full HTTPS URL ending in `/sync` and set `CLOUD_SYNC_TOKEN` to the matching secret. Pass these through the environment before starting Compose. Leave them unset for local-only operation.
+
+Each new valid reading enters the durable outbox in the same transaction as its history entry. The worker sends up to 100 readings at a time and retries failures with backoff up to 60 seconds. The receiver commits to its SQLite `replica` table before acknowledging a batch. Replays use the machine and UTC timestamp as the unique key. Use `/health` to inspect the queue. The public portfolio deployment is a stateless simulator and benchmark service. It does not accept sync writes.
+
+## Attribution
+
+This project builds on [Industrial Telemetry Event Bridge by 1stmikhail](https://github.com/1stmikhail/industrial-telemetry-event-bridge), distributed under the [MIT license](LICENSE). The original project supplied the MQTT bridge, simulator, validation rules, SQLite state and alert storage, FastAPI endpoints, Docker Compose setup and baseline tests.
+
+Kushal B T’s version adds the interactive dashboard, hosted simulation, benchmark, alert workflow, persistent sensor history, delivery safeguards, sync queue, and GitHub Actions checks.
+
 ## Architecture Overview
 
 ```text
@@ -65,7 +84,8 @@ Edge-monitoring-system/
 │   ├── storage.py         # Thread-safe SQLite repository (latest state + alert history)
 │   ├── mqtt_bridge.py     # paho-mqtt subscriber connecting broker -> rules -> SQLite
 │   ├── api.py             # FastAPI REST endpoints
-│   └── main.py            # App factory & lifespan startup/shutdown wiring
+│   ├── main.py            # App factory & lifespan startup/shutdown wiring
+│   └── sync.py            # Durable outbox delivery and retries
 ├── simulator/
 │   └── publisher.py       # Simulated factory line publishing periodic MQTT telemetry
 ├── mosquitto/
@@ -148,7 +168,7 @@ docker compose up --build
 ```
 
 Then open:
-- Live monitoring dashboard: `http://localhost:8000/`. It polls every two seconds and charts readings collected while the page is open. A machine appears offline after 15 seconds without a new reading.
+- Live monitoring dashboard: `http://localhost:8000/`. It polls every two seconds and charts the latest persisted readings. A machine appears offline after 15 seconds without a new reading.
 - API docs: `http://localhost:8000/docs`
 - Health check: `http://localhost:8000/health`
 
@@ -183,7 +203,7 @@ Stop everything with `Ctrl+C` or `docker compose down`.
 
 ## Running Tests
 
-Tests run completely offline without needing Mosquitto or Docker:
+The Python tests run offline. GitHub Actions also starts Compose, checks live MQTT delivery and broker recovery, and exercises Chrome at 320, 390 and 768 pixels on pushes and pull requests.
 
 ```bash
 pytest -v
@@ -193,7 +213,7 @@ pytest -v
 
 - **SQLite vs. Time-Series DB (TimescaleDB / InfluxDB):** SQLite keeps the POC zero-setup and easy to inspect, storing only latest machine state + alert history. In production with high-frequency sensors (100+ Hz across hundreds of assets), you would write raw telemetry to a time-series database and keep hot state in Redis.
 - **In-Process MQTT Subscriber vs. Separate Worker Service:** Running `paho-mqtt`'s background thread inside the FastAPI process keeps deployment simple (one container). In production, separating the ingestion worker from the REST API lets you scale API replicas without duplicating MQTT subscriptions (or requires MQTT v5 shared subscriptions `$share/<group>/<topic>`).
-- **QoS 1 (At-Least-Once) Delivery:** Both publisher and subscriber use MQTT QoS 1 so transient disconnects don't silently drop alarms. Downstream alert handlers should therefore treat duplicate deliveries idempotently.
+- **QoS 1 (At-Least-Once) Delivery:** Both publisher and subscriber use MQTT QoS 1 so transient disconnects don't silently drop alarms. Each machine must provide a unique timestamp per reading. The first reading at each machine and UTC timestamp wins. Older readings enter history without replacing current state or generating stale alarms. Identical invalid or timestamp-free payloads on the same topic are suppressed for two seconds because they lack a reliable event identity. Naive timestamps are treated as UTC.
 - **Local Security:** Mosquitto is configured with `allow_anonymous true` over plain TCP (`1883`) for local onboarding. Production deployments should enforce TLS (`8883`), client certificates or username/password ACLs, and topic-level authorization per machine.
 
 ## License

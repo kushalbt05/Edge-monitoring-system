@@ -18,6 +18,9 @@ services:
       MQTT_PORT: "1883"
       MQTT_TOPIC: factory/+/+/telemetry
       DB_PATH: /data/telemetry.db
+      CLOUD_SYNC_URL: ${CLOUD_SYNC_URL:-}
+      CLOUD_SYNC_TOKEN: ${CLOUD_SYNC_TOKEN:-}
+      RECEIVER_TOKEN: ${RECEIVER_TOKEN:-}
       TEMP_WARNING_C: "75.0"
       TEMP_CRITICAL_C: "85.0"
       PRESSURE_WARNING_BAR: "7.5"

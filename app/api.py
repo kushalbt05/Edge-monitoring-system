@@ -1,10 +1,12 @@
 """REST API endpoints for inspecting machine telemetry, alerts, and bridge health."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from secrets import compare_digest
+from typing import Literal
 import json
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from app.config import Settings
 from app.models import AlertEvent, AlertSeverity, MachineReading, MachineState, SimulateAlertRequest, TelemetryPayload
@@ -22,6 +24,8 @@ def health(request: Request) -> dict:
     return {
         "status": "ok",
         "temperature_limits": [settings.temp_warning_c, settings.temp_critical_c],
+        "sync": {**request.app.state.sync, "pending": store.pending_count()},
+        "processing_ms": bridge.processing_ms,
         "mqtt": {
             "enabled": settings.mqtt_enabled,
             "connected": bridge.connected,
@@ -32,6 +36,8 @@ def health(request: Request) -> dict:
             "machines_tracked": store.count_machines(),
             "alerts_recorded": store.count_alerts(),
             "messages_processed": bridge.messages_processed,
+            "duplicates": bridge.duplicates,
+            "late": bridge.late,
             "messages_rejected": bridge.messages_rejected,
         },
     }
@@ -100,3 +106,29 @@ def simulate_alert(body: SimulateAlertRequest, request: Request) -> dict:
         "topic": topic,
         "alerts_triggered": [alert.model_dump() for alert in result.alerts],
     }
+
+
+@router.get("/history")
+def history(request: Request, machine_id: Optional[str] = None,
+            minutes: int = Query(5, ge=1, le=43200), limit: int = Query(1000, ge=1, le=10000)):
+    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    return request.app.state.store.history(since, machine_id, limit)
+
+
+@router.post("/alerts/{alert_id}/{action}")
+def track_alert(request: Request, alert_id: int, action: Literal["acknowledge", "resolve"]):
+    alert = request.app.state.store.track_alert(alert_id, action)
+    if alert is None:
+        raise HTTPException(404, "Alert not found")
+    return alert
+
+
+@router.post("/sync")
+def receive(request: Request, batch: list[TelemetryPayload] = Body(min_length=1, max_length=100)):
+    token = request.app.state.settings.receiver_token
+    if not token or not compare_digest(request.headers.get("authorization", ""), "Bearer " + token):
+        raise HTTPException(403, "Receiver disabled or invalid token")
+    if any("timestamp" not in item.model_fields_set for item in batch):
+        raise HTTPException(422, "A stable timestamp is required for synchronization")
+    request.app.state.store.replicate(batch)
+    return {"accepted": len(batch)}

@@ -3,9 +3,10 @@
 from datetime import datetime, timezone
 from pathlib import Path
 from random import Random
-from time import time
+from time import perf_counter, time
 
-from fastapi import FastAPI, Response
+from fastapi import Body, FastAPI, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -15,6 +16,10 @@ from app.rules import evaluate_thresholds
 from simulator.publisher import DEFAULT_MACHINES, generate_telemetry
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(
+    CORSMiddleware, allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_methods=["POST"], allow_headers=["Content-Type"],
+)
 settings = Settings(mqtt_enabled=False)
 dashboard = Path(__file__).resolve().parents[1] / "app" / "dashboard"
 
@@ -30,6 +35,7 @@ def home():
 @app.get("/api/snapshot")
 def snapshot(response: Response):
     response.headers["Cache-Control"] = "public, max-age=0, s-maxage=2"
+    start = perf_counter()
     now = int(time())
     tick = now // 3
     machines, events, history = [], [], []
@@ -59,6 +65,7 @@ def snapshot(response: Response):
 
     events.reverse()
     return {
+        "processing_ms": round((perf_counter() - start) * 1000, 4),
         "now": now * 1000,
         "machines": machines,
         "events": events,
@@ -66,6 +73,14 @@ def snapshot(response: Response):
         "history": history,
         "stats": {"messages_processed": len(history), "messages_rejected": 0, "alerts_recorded": len(events)},
     }
+
+
+@app.post("/api/benchmark")
+def benchmark(values: list[float] = Body(min_length=1, max_length=1000)):
+    """Count the same 85-degree threshold crossings as the browser."""
+    start = perf_counter()
+    count = sum(value >= 85 for value in values)
+    return {"count": count, "compute_ms": (perf_counter() - start) * 1000}
 
 
 app.mount("/", StaticFiles(directory=dashboard))

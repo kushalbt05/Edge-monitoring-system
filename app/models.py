@@ -62,6 +62,8 @@ class AlertEvent(BaseModel):
     value: Optional[float] = None
     threshold: Optional[float] = None
     created_at: str
+    acknowledged_at: Optional[str] = None
+    resolved_at: Optional[str] = None
 
 
 class SimulateAlertRequest(BaseModel):

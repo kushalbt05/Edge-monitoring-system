@@ -24,6 +24,10 @@
       <article><small>Messages rejected</small><strong id="rejected">—</strong></article>
       <article><small>Alerts recorded</small><strong id="total-alerts">—</strong></article>
     </section>
+    <div class="diagnostics">
+      <small id="diagnostics"></small>
+      <button id="disconnect" disabled>Simulate MQTT disconnect</button>
+    </div>
     <article id="detail" hidden></article>
     <section><div class="heading"><h2>Sensor trends</h2><div class="controls"><select id="machine" aria-label="Chart machine"><option>Awaiting machine</option></select><select id="range" aria-label="Chart time window"><option value="60">Last minute</option><option value="300">Last 5 minutes</option></select>
         <select id="scenario" aria-label="Simulation type"><option value="heat">Overheating</option><option value="fault">Machine failure</option></select>
@@ -43,6 +47,21 @@
       <small id="summary"></small><div id="alerts"></div>
     </section>
     <section>
+      <div class="heading"><h2>Edge vs cloud</h2><button id="benchmark">Run benchmark</button></div>
+      <article class="benchmark">
+        <p>Count temperatures at or above 85 °C in 1,000 generated samples. Each run compares this browser with the remote Python API.</p>
+        <div class="comparison">
+          <b>Metric</b><b>Edge · browser</b><b>Cloud · Vercel</b>
+          <span>Elapsed time</span><span id="edge-time">—</span><span id="cloud-time">—</span>
+          <span>Compute time</span><span id="edge-cpu">—</span><span id="cloud-cpu">—</span>
+          <span>Payload sent</span><span>0 B</span><span id="cloud-bytes">—</span>
+          <span>Internet required</span><span>No</span><span>Yes</span>
+          <span>Works offline</span><span>Once loaded</span><span>No</span>
+        </div>
+        <small id="result" role="status">Median of five trials. Cloud elapsed time includes the network round trip. Payload size excludes headers.</small>
+      </article>
+    </section>
+    <section>
       <div class="heading"><h2>System architecture</h2><small>Docker Compose pipeline</small></div>
       <div class="flow">
         <article><h3>MQTT · Mosquitto</h3><p>Each simulated machine publishes readings every three seconds. Mosquitto routes them to the bridge by factory line and machine ID.</p></article>
@@ -53,4 +72,5 @@
       <p id="architecture-note">The public demo runs the Python simulator and rules on demand using a rolling five-minute window.</p>
     </section>
   </main>
+  <script src="/benchmark.js"></script>
 </body></html>
