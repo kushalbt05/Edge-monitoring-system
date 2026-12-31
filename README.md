@@ -174,6 +174,26 @@ Then open:
 
 Stop everything with `Ctrl+C` or `docker compose down`.
 
+Compose keeps SQLite in the named volume `telemetry_data` and Mosquitto state in `broker_data`. Both survive `docker compose down` and subsequent rebuilds. Adding `--volumes` deletes the saved data. Ports 1883 and 8000 bind to the Docker host's loopback interface.
+
+### Standalone Docker deployment
+
+The default [Dockerfile](Dockerfile) packages Mosquitto, the simulator, the Python subscriber, and FastAPI in one container. Use this option on a Docker host with persistent storage. These commands use port 8080 so an existing local dashboard can keep using 8000.
+
+```bash
+docker build -t edge-monitor .
+docker volume create edge-monitor-data
+docker run -d --name edge-monitor --restart unless-stopped -p 127.0.0.1:8080:8000 -v edge-monitor-data:/data edge-monitor
+curl -fsS http://127.0.0.1:8080/ready
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Open [the dashboard](http://127.0.0.1:8080/) after startup. Check that `mqtt.connected` is true and `stats.messages_processed` increases. The standalone API exposes read-only routes. Alert actions and incident simulations stay in the browser tab.
+
+For a managed host, mount a persistent disk at `/data`, run one instance, and route HTTPS to the container's `PORT` (default 8000). Use `/ready` for readiness. Mosquitto listens on container loopback. Its retained messages and persistent sessions live in `/data/broker/`. SQLite stores readings, machine state, and alert history in `/data/telemetry.db`. Monitor disk usage as history grows.
+
+To replace the container, run `docker stop -t 30 edge-monitor` and `docker rm edge-monitor`, then repeat the build and run commands with the same volume. The GitHub Actions standalone job tests this replacement using a retained MQTT message, a sensor reading, and an alert.
+
 ### Option 2: Run Locally (Without Docker)
 
 1. Create a virtual environment and install dependencies:
