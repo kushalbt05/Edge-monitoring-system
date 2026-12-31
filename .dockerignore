@@ -1,0 +1,12 @@
+**
+!requirements.txt
+!app/
+!app/**
+!simulator/
+!simulator/**
+!deploy/
+!deploy/**
+**/__pycache__/
+**/*.pyc
+**/*.db*
+**/.env*

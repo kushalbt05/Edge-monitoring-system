@@ -13,6 +13,8 @@ class Settings:
     mqtt_client_id: str = os.getenv("MQTT_CLIENT_ID", "telemetry-event-bridge")
     mqtt_enabled: bool = os.getenv("MQTT_ENABLED", "true").lower() == "true"
 
+    public_dashboard: bool = os.getenv("PUBLIC_DASHBOARD", "false").lower() == "true"
+
     # Storage
     db_path: str = os.getenv("DB_PATH", "telemetry.db")
     max_alerts_default: int = int(os.getenv("MAX_ALERTS_DEFAULT", "50"))

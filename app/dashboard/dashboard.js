@@ -202,7 +202,7 @@ function trackingKey(event) {
 }
 
 function addTracking(row, event) {
-  const local = demo || event.end;
+  const local = demo || health.read_only || event.end;
   const key = trackingKey(event);
   const tracking = local ? JSON.parse(sessionStorage.getItem(key) || "{}") : event;
   const ack = tracking.acknowledged_at;
@@ -250,7 +250,7 @@ function renderAlerts() {
   });
   el("summary").textContent = list.length + " matching events · " +
     (demo ? "Last 5 minutes" : "Latest 500 alerts") + " · Local time" +
-    (demo ? " · Tracking saved in this tab" : " · Simulated alerts tracked in this tab");
+    (demo || health.read_only ? " · Tracking saved in this tab" : " · Simulated alerts tracked in this tab");
   const scroll = el("alerts").scrollTop;
   el("alerts").replaceChildren(...(rows.length ? rows : [node("p", "No matching alerts", "empty")]));
   el("alerts").scrollTop = scroll;
@@ -358,12 +358,8 @@ async function refresh() {
     present();
   } catch {
     failed = true;
-    const latency = health.processing_ms == null ? "Waiting" : health.processing_ms.toFixed(3) + " ms";
-  el("diagnostics").textContent = demo ? "Snapshot generation · " + latency :
-    "Last ingestion · " + latency + " · Duplicates " + health.stats.duplicates +
-    " · Late " + health.stats.late + " · Cloud sync " + health.sync.state + " · Queued " + health.sync.pending;
-  el("disconnect").disabled = busy && !health;
-  el("broker").textContent = disconnectedAt !== null ? "○ Simulated MQTT outage" : demo ? "Simulation unavailable" : "○  Broker status unknown";
+    el("diagnostics").textContent = "Waiting for the API";
+    el("broker").textContent = demo ? "Simulation unavailable" : "○ Broker status unknown";
   } finally {
     busy = false; el("refresh").disabled = false; syncLabel();
   }

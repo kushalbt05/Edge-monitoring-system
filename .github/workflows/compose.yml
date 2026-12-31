@@ -6,6 +6,44 @@ permissions:
   contents: read
 
 jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone image
+        run: docker build -t edge-monitor .
+      - name: Verify broker and SQLite persistence across container replacement
+        shell: bash
+        run: |
+          start() {
+            docker run -d --name edge -p 127.0.0.1:8080:8000 -v edge-test:/data edge-monitor
+            for attempt in {1..40}; do
+              if curl -fsS 127.0.0.1:8080/health | jq -es '.[0] | .mqtt.connected and .stats.messages_processed >= 3'; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          start
+          docker exec edge mosquitto_pub -q 1 -r -t checks/persistent -m retained
+          docker exec edge mosquitto_pub -q 1 -t factory/ci/PERSIST/telemetry \
+            -m '{"machine_id":"PERSIST","temperature_c":93,"pressure_bar":6,"rpm":2000,"status":"RUNNING"}'
+          curl --retry 5 --retry-all-errors -fsS 127.0.0.1:8080/machines/PERSIST
+          docker stop -t 30 edge
+          docker rm edge
+          start
+          docker exec edge mosquitto_sub -W 5 -C 1 -t checks/persistent | grep -Fx retained
+          curl -fsS '127.0.0.1:8080/history?machine_id=PERSIST' | jq -es '.[0][0].temperature_c == 93'
+          curl -fsS '127.0.0.1:8080/alerts?machine_id=PERSIST' | jq -es '.[0][0].rule == "HIGH_TEMPERATURE"'
+          curl -fsS 127.0.0.1:8080/ready | jq -es '.[0].machines >= 4'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST 127.0.0.1:8080/simulate/alert)" = 405
+      - if: failure()
+        run: docker logs edge
+      - if: always()
+        run: docker rm -f edge
+
   tests:
     runs-on: ubuntu-latest
     steps:

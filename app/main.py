@@ -60,7 +60,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
-    app.include_router(router)
+    if app_settings.public_dashboard:
+        # Keep the portfolio service read-only, including future API additions.
+        for route in router.routes:
+            if route.methods == {"GET"}:
+                app.router.routes.append(route)
+    else:
+        app.include_router(router)
     app.mount("/", StaticFiles(directory=Path(__file__).with_name("dashboard"), html=True), name="dashboard")
     return app
 

@@ -23,6 +23,7 @@ def health(request: Request) -> dict:
     settings = request.app.state.settings
     return {
         "status": "ok",
+        "read_only": settings.public_dashboard,
         "temperature_limits": [settings.temp_warning_c, settings.temp_critical_c],
         "sync": {**request.app.state.sync, "pending": store.pending_count()},
         "processing_ms": bridge.processing_ms,
@@ -41,6 +42,14 @@ def health(request: Request) -> dict:
             "messages_rejected": bridge.messages_rejected,
         },
     }
+
+
+@router.get("/ready", tags=["System"])
+def ready(request: Request):
+    state = request.app.state
+    if state.settings.mqtt_enabled and not state.bridge.connected:
+        raise HTTPException(503, "Waiting for MQTT")
+    return {"machines": state.store.count_machines()}
 
 
 def _reading(machine: MachineState, settings: Settings) -> MachineReading:
